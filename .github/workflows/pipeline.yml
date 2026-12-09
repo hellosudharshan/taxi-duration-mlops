@@ -1,0 +1,77 @@
+name: Full pipeline (real data)
+
+# The whole lifecycle on the real TLC data, exactly as on a laptop:
+# make setup -> data -> train -> serve (+ curl) -> monitor -> simulate -> test.
+# Free for public repos; no cloud resources or accounts are used.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: make setup
+        run: make setup
+      - name: make data
+        run: make data
+      - name: make train
+        run: make train
+
+      - name: make serve + real curl requests
+        run: |
+          mkdir -p logs
+          (make serve > logs/api.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf localhost:8000/health && break; sleep 2; done
+          echo; echo "--- POST /predict (one trip)"
+          curl -s -X POST localhost:8000/predict -H 'Content-Type: application/json' \
+            -d '{"PULocationID": 43, "DOLocationID": 151, "trip_distance": 1.8, "pickup_datetime": "2024-03-05T08:30:00"}'
+          echo; echo "--- POST /predict (batch)"
+          curl -s -X POST localhost:8000/predict -H 'Content-Type: application/json' \
+            -d '{"trips": [{"PULocationID": 43, "DOLocationID": 151, "trip_distance": 1.8, "pickup_datetime": "2024-03-05T08:30:00"}, {"PULocationID": 74, "DOLocationID": 75, "trip_distance": 0.9, "pickup_datetime": "2024-03-05T18:10:00"}]}'
+          echo; echo "--- GET /model-info"
+          curl -s localhost:8000/model-info
+          echo; echo "--- prediction log lines: $(wc -l < logs/predictions.jsonl)"
+
+      - name: make monitor
+        run: make monitor
+      - name: make simulate
+        run: make simulate
+      - name: make test
+        run: make test
+
+      - name: Results
+        run: |
+          for f in reports/training_results.md reports/drift_summary.md reports/retraining_log.md; do
+            echo "===== $f"; cat "$f"; done
+
+      - name: Screenshots (printed as base64 so they can be copied from the log)
+        run: |
+          (make mlflow-ui > logs/mlflow.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf localhost:5000 > /dev/null && break; sleep 2; done
+          pip install playwright==1.65.3
+          python -m playwright install --with-deps chromium
+          python scripts/screenshots.py
+          for f in docs/images/*.png; do
+            echo "-----BEGIN $(basename "$f")-----"; base64 -w 100 "$f"; echo "-----END $(basename "$f")-----"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-results
+          path: |
+            reports
+            docs/images
+            logs
+
+      - name: Stop servers
+        if: always()
+        run: pkill -f "uvicorn src.api" || true; pkill -f "mlflow ui" || true
