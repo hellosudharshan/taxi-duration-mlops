@@ -5,7 +5,8 @@
 1. Load the training month and the validation month (config.yaml).
 2. Train a LinearRegression baseline and a few LightGBM settings.
 3. Log params, RMSE, MAE and the model of every run to MLflow (SQLite backend).
-4. Print a results table and save it to reports/training_results.md.
+4. Register the best model in the MLflow Model Registry with the `champion` alias.
+5. Print a results table and save it to reports/training_results.md.
 """
 
 import warnings
@@ -16,6 +17,7 @@ import numpy as np
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 
+from src import registry
 from src.config import CONFIG, REPORTS_DIR, month_path, tracking_uri, train_sample
 from src.features import FEATURES, TARGET, load_month, make_pipeline
 
@@ -95,7 +97,11 @@ def main() -> dict:
 
     write_results(results, len(train_df), len(val_df))
     best = min(results, key=lambda r: r["rmse"])
-    print(f"best: {best['model_type']} {best['params']} RMSE={best['rmse']:.3f}")
+    version = registry.register(best["model_uri"], tags={
+        **tags, "model_type": best["model_type"], "holdout_month": d["validation_month"],
+        "holdout_rmse": round(best["rmse"], 4)})
+    print(f"best: {best['model_type']} {best['params']} RMSE={best['rmse']:.3f} "
+          f"-> registered as {registry.MODEL_NAME} v{version} @champion")
     return best
 
 
