@@ -5,6 +5,10 @@ from pathlib import Path
 
 import yaml
 
+# No usage telemetry from MLflow or Evidently: everything stays on this machine.
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("DO_NOT_TRACK", "1")
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = yaml.safe_load((ROOT / "config.yaml").read_text())
 
