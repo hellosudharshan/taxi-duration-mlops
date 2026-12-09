@@ -63,6 +63,17 @@ jobs:
             echo "-----BEGIN $(basename "$f")-----"; base64 -w 100 "$f"; echo "-----END $(basename "$f")-----"
           done
 
+      - name: Docker - build the API image and call it
+        run: |
+          pkill -f "uvicorn src.api" || true; pkill -f "mlflow ui" || true; sleep 2
+          docker compose up -d --build api
+          for i in $(seq 1 60); do curl -sf localhost:8000/health && break; sleep 2; done
+          echo; echo "--- POST /predict to the container"
+          curl -sf -X POST localhost:8000/predict -H 'Content-Type: application/json' \
+            -d '{"PULocationID": 43, "DOLocationID": 151, "trip_distance": 1.8, "pickup_datetime": "2024-03-05T08:30:00"}'
+          echo
+          docker compose down
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -74,4 +85,6 @@ jobs:
 
       - name: Stop servers
         if: always()
-        run: pkill -f "uvicorn src.api" || true; pkill -f "mlflow ui" || true
+        run: |
+          pkill -f "uvicorn src.api" || true; pkill -f "mlflow ui" || true
+          docker compose down || true
