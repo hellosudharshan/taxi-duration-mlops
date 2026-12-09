@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets / local config
+.env
+
+# Data, models and tracking files are never committed
+data/
+mlruns/
+mlartifacts/
+*.db
+logs/
+reports/*.html
+
+# Editors
+.idea/
+.vscode/
