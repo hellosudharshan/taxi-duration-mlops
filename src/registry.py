@@ -31,6 +31,17 @@ def register(model_uri: str, tags: dict, promote: bool = True) -> str:
     return version
 
 
+def reset_champion_to_trained() -> str:
+    """Point `champion` back at the newest version made by `make train` (not by a
+    retrain), so every simulation starts from the same place."""
+    c = client()
+    versions = c.search_model_versions(f"name='{MODEL_NAME}'")
+    trained = [v for v in versions if "trigger" not in v.tags]
+    version = str(max(int(v.version) for v in trained))
+    c.set_registered_model_alias(MODEL_NAME, CHAMPION, version)
+    return version
+
+
 def champion_info() -> dict:
     """Version number, tags and the training run's metrics of the champion."""
     c = client()
